@@ -1,0 +1,9 @@
+pandas
+numpy
+scikit-learn
+dvc
+mlflow
+fastapi
+uvicorn
+prometheus_client
+apache-airflow
