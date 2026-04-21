@@ -1,9 +1,10 @@
-pandas
-numpy
+
+apache-airflow
+pandas==2.2.2
+numpy<2.0.0
 scikit-learn
 dvc
 mlflow
 fastapi
 uvicorn
 prometheus_client
-apache-airflow
