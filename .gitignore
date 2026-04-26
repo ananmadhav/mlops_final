@@ -22,3 +22,4 @@ logs/
 .idea/
 
 household_power_consumption.txt
+/mlruns

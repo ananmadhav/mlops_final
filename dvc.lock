@@ -1,0 +1,63 @@
+schema: '2.0'
+stages:
+  ingest:
+    cmd: python src/ingestion/ingest_pipeline.py
+    deps:
+    - path: household_power_consumption.txt
+      hash: md5
+      md5: e05286cd4a257d80c3f0407b350df7dd
+      size: 132960755
+    - path: src/ingestion/ingest_pipeline.py
+      hash: md5
+      md5: 90a1217fb3300a322b89001e37ee4886
+      size: 783
+    outs:
+    - path: data/raw/drifted_test.csv
+      hash: md5
+      md5: fecb5d9353984af9d892dd7037948b07
+      size: 1786052
+    - path: data/raw/train_baseline.csv
+      hash: md5
+      md5: 7a1d61882bf9f6fa0b335179833efb8e
+      size: 3767755
+  preprocess:
+    cmd: python src/preprocessing/preprocess.py
+    deps:
+    - path: data/raw/drifted_test.csv
+      hash: md5
+      md5: fecb5d9353984af9d892dd7037948b07
+      size: 1786052
+    - path: data/raw/train_baseline.csv
+      hash: md5
+      md5: 7a1d61882bf9f6fa0b335179833efb8e
+      size: 3767755
+    - path: src/preprocessing/preprocess.py
+      hash: md5
+      md5: e4b937b3910155b83ac0b8494b224875
+      size: 887
+    outs:
+    - path: data/processed/drifted_processed.csv
+      hash: md5
+      md5: 7c336298da971c8bb52bdb3855d7ba89
+      size: 1999244
+    - path: data/processed/train_processed.csv
+      hash: md5
+      md5: 93b99ab17cf3b11f85f7db58909b72eb
+      size: 4172360
+  train:
+    cmd: python src/models/train.py
+    deps:
+    - path: data/processed/train_processed.csv
+      hash: md5
+      md5: 93b99ab17cf3b11f85f7db58909b72eb
+      size: 4172360
+    - path: src/models/train.py
+      hash: md5
+      md5: 0170ab71fdf83d143781d1a446d0323e
+      size: 1370
+    outs:
+    - path: mlruns/
+      hash: md5
+      md5: de2cbed1cf76aba37021a4febdb4ee37.dir
+      size: 1771
+      nfiles: 5

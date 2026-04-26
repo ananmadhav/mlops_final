@@ -1,0 +1,10 @@
+name: Green-Flow-Energy-Forecasting
+
+docker_env:
+  image: python:3.12-slim
+
+entry_points:
+  main:
+    parameters:
+      alpha: {type: float, default: 1.0}
+    command: "python src/models/train.py --alpha {alpha}"

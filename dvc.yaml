@@ -1,0 +1,27 @@
+stages:
+  ingest:
+    cmd: python src/ingestion/ingest_pipeline.py
+    deps:
+      - household_power_consumption.txt
+      - src/ingestion/ingest_pipeline.py
+    outs:
+      - data/raw/train_baseline.csv
+      - data/raw/drifted_test.csv
+
+  preprocess:
+    cmd: python src/preprocessing/preprocess.py
+    deps:
+      - data/raw/train_baseline.csv
+      - data/raw/drifted_test.csv
+      - src/preprocessing/preprocess.py
+    outs:
+      - data/processed/train_processed.csv
+      - data/processed/drifted_processed.csv
+
+  train:
+    cmd: python src/models/train.py
+    deps:
+      - data/processed/train_processed.csv
+      - src/models/train.py
+    outs:
+      - mlruns/ 
