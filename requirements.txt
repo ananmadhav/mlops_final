@@ -8,3 +8,5 @@ mlflow
 fastapi
 uvicorn
 prometheus_client
+streamlit
+requests
