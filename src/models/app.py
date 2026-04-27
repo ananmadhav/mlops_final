@@ -1,87 +1,115 @@
 import os
 import time
+import json
 import logging
 import pandas as pd
 import mlflow.sklearn
 from fastapi import FastAPI, HTTPException
 from prometheus_client import Counter, Histogram, make_asgi_app
 
-
-logging.basicConfig(
-    level=logging.INFO, 
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
+app = FastAPI(title="Green-Flow: Automated Energy Forecasting")
 
-RUN_ID = "21b0b293ebaa45a69b2f8fdba92b7735"
-MODEL_PATH = "/app/mlruns/1/models/m-3b45abcc62d1477698161832be17b10f/artifacts"
+PREDICTION_COUNT = Counter("prediction_count", "Total forecasts made")
+LATENCY = Histogram("prediction_latency_seconds", "Inference latency")
+DRIFT_COUNT = Counter("data_drift_total", "Total drift events detected")
 
-app = FastAPI(title="Green-Flow Residential Energy Forecasting")
+def get_latest_model_automated():
+    if os.path.exists("/app"):
+        base_dir = "/app/mlruns/1/models"
+        config_path = "/app/config/baseline_stats.json"
+    else:
+        base_dir = os.path.join(os.getcwd(), "mlruns/1/models")
+        config_path = os.path.join(os.getcwd(), "config/baseline_stats.json")
 
+    try:
+        model_dirs = [d for d in os.listdir(base_dir) if d.startswith('m-')]
+        if not model_dirs:
+            return None, "none", config_path
 
-PREDICTION_COUNT = Counter("prediction_count", "Total number of energy forecasts made")
-LATENCY = Histogram("prediction_latency_seconds", "Time taken for model inference")
+        model_dirs.sort(key=lambda x: os.path.getmtime(os.path.join(base_dir, x)), reverse=True)
+        latest_folder = model_dirs[0]
+        
+        artifact_path = os.path.join(base_dir, latest_folder, "artifacts")
+        mlmodel_file = os.path.join(artifact_path, "MLmodel")
+        
+        run_id = "unknown"
+        if os.path.exists(mlmodel_file):
+            with open(mlmodel_file, "r") as f:
+                for line in f:
+                    if "run_id:" in line:
+                        run_id = line.split("run_id:")[1].strip().strip("'").strip('"')
+                        break
+        
+        return artifact_path, run_id, config_path
+    except Exception:
+        return None, "error", config_path
 
+MODEL_PATH, active_run_id, CONFIG_PATH = get_latest_model_automated()
+model = None
 
-if os.path.exists("/app/mlflow.db"):
-    db_path = "sqlite:////app/mlflow.db"
-    logger.info("Environment: Docker container detected.")
-else:
-    db_path = f"sqlite:///{os.path.join(os.getcwd(), 'mlflow.db')}"
-    logger.info("Environment: Local development detected.")
-
-mlflow.set_tracking_uri(db_path)
-
+if MODEL_PATH and os.path.exists(MODEL_PATH):
+    try:
+        model = mlflow.sklearn.load_model(MODEL_PATH)
+        logger.info(f"Loaded Run ID [{active_run_id}]")
+    except Exception as e:
+        logger.error(f"Load Failure: {e}")
 
 try:
-    model = mlflow.sklearn.load_model(MODEL_PATH)
-    logger.info(f"Model successfully loaded from direct path: {MODEL_PATH}")
-except Exception as e:
-    logger.error(f"Failed to load model at {MODEL_PATH}: {e}")
-    model = None
-
+    with open(CONFIG_PATH, "r") as f:
+        baselines = json.load(f)
+except Exception:
+    baselines = {}
 
 @app.get("/health")
-def health_check():
+def health():
     if model is None:
-        raise HTTPException(status_code=503, detail="Model not loaded")
-    return {"status": "healthy", "timestamp": time.time()}
-
+        raise HTTPException(status_code=503, detail="Model unavailable")
+    return {"status": "healthy", "run_id": active_run_id}
 
 @app.post("/predict")
 def predict(data: dict):
-
-    if model is None:
-        raise HTTPException(status_code=503, detail="Model not loaded")
-
-    start_time = time.time()
+    if not model:
+        raise HTTPException(status_code=503)
+    
+    start = time.time()
     try:
-        processed_data = {
-            "power_lag_1": float(data.get("power_lag_1", data.get("sub_1", 0.0))),
-            "Voltage": float(data.get("Voltage", 0.0)),
-            "Global_intensity": float(data.get("Global_intensity", 0.0))
+        p_data = {
+            "power_lag_1": float(data.get("sub_1", 0.0)),
+            "Voltage": float(data.get("Voltage", 240.0)),
+            "Global_intensity": float(data.get("Global_intensity", 5.0))
         }
-        
-        input_df = pd.DataFrame([processed_data])
-        input_df = input_df[["power_lag_1", "Voltage", "Global_intensity"]]
-  
-        prediction = model.predict(input_df)
+
+        if baselines:
+            if abs(p_data["Voltage"] - baselines["Voltage"]["mean"]) > (2 * baselines["Voltage"]["std"]):
+                DRIFT_COUNT.inc()
+
+        df = pd.DataFrame([p_data])[["power_lag_1", "Voltage", "Global_intensity"]]
+        pred = model.predict(df)
         
         PREDICTION_COUNT.inc()
-        duration = time.time() - start_time
-        LATENCY.observe(duration)
+        LATENCY.observe(time.time() - start)
         
         return {
-            "prediction_kw": float(prediction[0]),
-            "model_run_id": RUN_ID,
-            "latency_ms": duration * 1000
+            "prediction_kw": float(pred[0]),
+            "model_run_id": active_run_id,
+            "latency_ms": (time.time() - start) * 1000
         }
-    
     except Exception as e:
-        logger.error(f"Inference Failure: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.post("/feedback")
+def feedback(data: dict):
+    log_dir = "/app/data" if os.path.exists("/app") else "data"
+    os.makedirs(log_dir, exist_ok=True)
+    with open(os.path.join(log_dir, "feedback_log.csv"), "a") as f:
+        f.write(f"{time.time()},{data.get('actual_kw', 0.0)}\n")
+    return {"status": "recorded"}
 
-metrics_app = make_asgi_app()
-app.mount("/metrics", metrics_app)
+app.mount("/metrics", make_asgi_app())
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)

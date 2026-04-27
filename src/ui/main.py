@@ -1,35 +1,60 @@
 import streamlit as st
 import requests
 
-st.set_page_config(page_title="Green-Flow Energy Forecast", layout="centered")
+st.set_page_config(page_title="Green-Flow Energy", layout="wide")
 
-st.title("⚡ Green-Flow: Residential Energy Forecasting")
-st.write("Predict household power consumption based on real-time metrics.")
+st.title("Green-Flow: Residential Energy Forecasting")
+st.markdown("---")
 
-with st.form("prediction_form"):
-    st.subheader("Input Parameters")
-    voltage = st.number_input("Voltage (V)", value=240.0)
-    intensity = st.number_input("Global Intensity (A)", value=5.0)
-    sub_1 = st.number_input("Kitchen (Sub Meter 1)", value=0.0)
-    
-    submit = st.form_submit_button("Predict Consumption")
+col1, col2 = st.columns(2)
 
-if submit:
-    backend_url = "http://backend:8000/predict"
+with col1:
+    with st.form("prediction_form"):
+        st.subheader("Generate Forecast")
+        voltage = st.number_input("Voltage (V)", value=240.0, step=0.1)
+        intensity = st.number_input("Global Intensity (A)", value=5.0, step=0.1)
+        sub_1 = st.number_input("Kitchen Reading (kW)", value=0.0, step=0.1)
+        submit = st.form_submit_button("Predict Consumption")
 
-    payload = {
-        "sub_1": sub_1, 
-        "Voltage": voltage,
-        "Global_intensity": intensity
-    }
-        
-    try:
-        response = requests.post(backend_url, json=payload)
-        if response.status_code == 200:
-            result = response.json()
-            st.success(f"Predicted Power: {result['prediction_kw']:.4f} kW")
-            st.info(f"Model ID: {result['model_run_id']}")
-        else:
-            st.error(f"Backend Error: {response.text}")
-    except Exception as e:
-        st.error(f"Could not connect to backend: {e}")
+    if submit:
+        backend_url = "http://backend:8000/predict"
+        try:
+            requests.get("http://backend:8000/health", timeout=1)
+        except:
+            backend_url = "http://localhost:8000/predict"
+
+        try:
+            res = requests.post(backend_url, 
+                               json={"sub_1": sub_1, "Voltage": voltage, "Global_intensity": intensity})
+            if res.status_code == 200:
+                out = res.json()
+                st.success(f"Predicted Power: {out['prediction_kw']:.4f} kW")
+                st.info(f"Model ID: {out['model_run_id']}")
+                st.caption(f"Inference Latency: {out['latency_ms']:.2f}ms")
+            else:
+                st.error(f"Backend Error: {res.text}")
+        except Exception as e:
+            st.error(f"Connection Failed: {e}")
+
+with col2:
+    with st.form("feedback_form"):
+        st.subheader("Ground Truth Feedback")
+        st.write("Submit actual consumption to monitor performance decay.")
+        actual = st.number_input("Actual Consumption (kW)", min_value=0.0, step=0.1)
+        fb_submit = st.form_submit_button("Submit Feedback")
+
+    if fb_submit:
+        fb_url = "http://backend:8000/feedback"
+        try:
+            requests.get("http://backend:8000/health", timeout=1)
+        except:
+            fb_url = "http://localhost:8000/feedback"
+
+        try:
+            fb_res = requests.post(fb_url, json={"actual_kw": actual})
+            if fb_res.status_code == 200:
+                st.success("Feedback recorded successfully.")
+            else:
+                st.error("Failed to submit feedback.")
+        except Exception as e:
+            st.error(f"Connection Error: {e}")
