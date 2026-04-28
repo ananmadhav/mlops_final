@@ -1,28 +1,25 @@
 import pandas as pd
 import os
 
-def run_ingestion():
- 
-    input_file = 'household_power_consumption.txt'
-    output_dir = 'data/raw'
-    os.makedirs(output_dir, exist_ok=True)
-
-    print("Reading original dataset...")
-    df = pd.read_csv(input_file, sep=';', low_memory=False, 
-                     na_values=['?'], nrows=100000)
-
-
-    df = df.dropna() 
-
-    train_baseline = df.iloc[:70000]
-    drift_test = df.iloc[70000:].copy()
+# Added **kwargs to ignore Airflow internal variables like 'conf' and 'inlets'
+def run_ingestion(input_path='/app/household_power_consumption.txt', **kwargs):
+    print(f"Starting ingestion for: {input_path}")
     
-    drift_test['Global_active_power'] = drift_test['Global_active_power'] * 1.4
+    # Check if file exists
+    if not os.path.exists(input_path):
+        raise FileNotFoundError(f"Missing input file: {input_path}")
 
-    train_baseline.to_csv(f'{output_dir}/train_baseline.csv', index=False)
-    drift_test.to_csv(f'{output_dir}/drifted_test.csv', index=False)
+    # Load data
+    df = pd.read_csv(input_path, sep=';', low_memory=False, na_values=['?'])
     
-    print(f"Data saved to {output_dir}")
-
-if __name__ == "__main__":
-    run_ingestion()
+    # 3. DIRECTORY PROTECTION: Ensure the raw data folder exists
+    output_dir = "/app/data/raw"
+    if not os.path.exists(output_dir):
+        os.makedirs(output_dir, exist_ok=True)
+        
+    save_path = os.path.join(output_dir, "train_baseline.csv")
+    
+    # Save the file
+    print(f"Saving ingested data to {save_path}...")
+    df.to_csv(save_path, index=False)
+    print("Ingestion Task Complete.")

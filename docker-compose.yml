@@ -1,3 +1,5 @@
+version: '3.8'
+
 services:
   backend:
     build:
@@ -26,6 +28,25 @@ services:
         condition: service_healthy
     networks:
       - mlops-network
+
+  airflow:
+    image: apache/airflow:2.7.1-python3.11
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - .:/app
+    environment:
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - AIRFLOW__CORE__EXECUTOR=SequentialExecutor
+      - PYTHONPATH=/app
+      - _AIRFLOW_WWW_USER_USERNAME=admin
+      - _AIRFLOW_WWW_USER_PASSWORD=admin
+      - _AIRFLOW_WWW_USER_CREATE=True
+    command: standalone
+    ports:
+      - "8080:8080"
+    networks:
+      - mlops-network
+
 
   prometheus:
     image: prom/prometheus:latest
