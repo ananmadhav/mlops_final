@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 class NoAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        # We manually set the user state to bypass security checks
+    
         request.scope["user"] = {"username": "admin", "role": "Admin"}
         response = await call_next(request)
         return response
@@ -21,8 +21,6 @@ class NoAuthMiddleware(BaseHTTPMiddleware):
 app = FastAPI(title="Green-Flow: Automated Energy Forecasting")
 app.add_middleware(NoAuthMiddleware)
 
-# --- PROMETHEUS METRICS ---
-# ADDED PREDICTION_COUNT HERE
 PREDICTION_COUNT = Counter("prediction_total", "Total Number of Predictions")
 LATENCY = Histogram("prediction_latency_seconds", "Inference latency")
 DRIFT_COUNT = Counter("data_drift_total", "Total drift events detected")
@@ -105,7 +103,7 @@ def predict(data: dict):
         df = pd.DataFrame([p_data])[["power_lag_1", "Voltage", "Global_intensity"]]
         pred = model.predict(df)
         
-        # This will now work because the variable is defined above
+
         PREDICTION_COUNT.inc()
         LATENCY.observe(time.time() - start)
         

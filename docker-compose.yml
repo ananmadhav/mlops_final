@@ -9,6 +9,8 @@ services:
       - "8000:8000"
     volumes:
       - .:/app
+    environment:
+      - PYTHONPATH=/app
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
@@ -22,10 +24,39 @@ services:
       context: .
       dockerfile: docker/Dockerfile.frontend
     ports:
-      - "8501:8501" 
+      - "8501:8501"
+    volumes:
+      - .:/app
     depends_on:
       backend:
         condition: service_healthy
+    networks:
+      - mlops-network
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    networks:
+      - mlops-network
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+    environment:
+      - GF_SMTP_ENABLED=true
+      - GF_SMTP_HOST=smtp.gmail.com:587
+      - GF_SMTP_USER=clan2439@gmail.com
+      - GF_SMTP_PASSWORD=your_app_password_here
+      - GF_SMTP_FROM_ADDRESS=clan2439@gmail.com
+    depends_on:
+      - prometheus
     networks:
       - mlops-network
 
@@ -41,31 +72,38 @@ services:
       - _AIRFLOW_WWW_USER_USERNAME=admin
       - _AIRFLOW_WWW_USER_PASSWORD=admin
       - _AIRFLOW_WWW_USER_CREATE=True
+      - _PIP_ADDITIONAL_REQUIREMENTS=mlflow==2.9.2 pandas numpy<2.0.0 scikit-learn email-validator>=2.0.0
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
     command: standalone
     ports:
       - "8080:8080"
-    networks:
-      - mlops-network
-
-
-  prometheus:
-    image: prom/prometheus:latest
-    volumes:
-      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml
-    ports:
-      - "9090:9090"
-    networks:
-      - mlops-network
-
-  grafana:
-    image: grafana/grafana:latest
-    ports:
-      - "3000:3000"
     depends_on:
-      - prometheus
+      - mlflow
+    networks:
+      - mlops-network
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.9.2
+    container_name: mlflow
+    hostname: mlflow
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./mlruns:/app/mlruns
+    working_dir: /app
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri sqlite:///mlflow.db
+      --default-artifact-root /app/mlruns
     networks:
       - mlops-network
 
 networks:
   mlops-network:
     driver: bridge
+
+volumes:
+  grafana_data:
+  prometheus_data:
