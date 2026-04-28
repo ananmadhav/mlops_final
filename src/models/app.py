@@ -8,10 +8,8 @@ from fastapi import FastAPI, HTTPException, Request
 from starlette.middleware.base import BaseHTTPMiddleware
 from prometheus_client import Counter, Histogram, make_asgi_app
 
-
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
-
 
 class NoAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
@@ -23,10 +21,13 @@ class NoAuthMiddleware(BaseHTTPMiddleware):
 app = FastAPI(title="Green-Flow: Automated Energy Forecasting")
 app.add_middleware(NoAuthMiddleware)
 
-
+# --- PROMETHEUS METRICS ---
+# ADDED PREDICTION_COUNT HERE
+PREDICTION_COUNT = Counter("prediction_total", "Total Number of Predictions")
 LATENCY = Histogram("prediction_latency_seconds", "Inference latency")
 DRIFT_COUNT = Counter("data_drift_total", "Total drift events detected")
 CRITICAL_ALERT = Counter("system_critical_alert", "High-priority drift alerts")
+FEEDBACK_COUNT = Counter("feedback_total", "Total feedback points received")
 
 def get_latest_model_automated():
     if os.path.exists("/app"):
@@ -58,7 +59,6 @@ def get_latest_model_automated():
         return artifact_path, run_id, config_path
     except Exception:
         return None, "error", config_path
-
 
 MODEL_PATH, active_run_id, CONFIG_PATH = get_latest_model_automated()
 model = None
@@ -95,7 +95,6 @@ def predict(data: dict):
             "Global_intensity": float(data.get("Global_intensity", 5.0))
         }
 
-
         if baselines:
             diff = abs(p_data["Voltage"] - baselines["Voltage"]["mean"])
             if diff > (2 * baselines["Voltage"]["std"]):
@@ -106,6 +105,7 @@ def predict(data: dict):
         df = pd.DataFrame([p_data])[["power_lag_1", "Voltage", "Global_intensity"]]
         pred = model.predict(df)
         
+        # This will now work because the variable is defined above
         PREDICTION_COUNT.inc()
         LATENCY.observe(time.time() - start)
         
@@ -119,6 +119,7 @@ def predict(data: dict):
 
 @app.post("/feedback")
 def feedback(data: dict):
+    FEEDBACK_COUNT.inc()
     log_dir = "/app/data" if os.path.exists("/app") else "data"
     os.makedirs(log_dir, exist_ok=True)
     with open(os.path.join(log_dir, "feedback_log.csv"), "a") as f:
